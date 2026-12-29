@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ sel.year }} {{ sel.exam }} {{ sel.subject }} {{ q_no }}번</title>
+  <style>
+    body { font-family: sans-serif; max-width: 780px; margin: 30px auto; line-height: 1.6; padding: 0 12px; }
+    .ai-box { margin-top: 14px; border: 1px solid #188038; border-radius: 6px; background: #f6fbf7; padding: 10px 14px; }
+    .ai-box > summary { cursor: pointer; font-weight: bold; color: #188038; font-size: 15px; }
+    .ai-sec { margin-top: 10px; background: #fff; border: 1px solid #d7e6da; border-radius: 6px; padding: 8px 12px; }
+    .ai-sec > summary { cursor: pointer; font-weight: bold; color: #202124; font-size: 14px; }
+    .ai-sec-body { margin-top: 8px; font-size: 14px; color: #333; white-space: pre-wrap; }
+    table.vocab-tbl { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+    table.vocab-tbl th, table.vocab-tbl td { border: 1px solid #e0e0e0; padding: 6px 8px; text-align: left; vertical-align: top; }
+    table.vocab-tbl th { background: #f8f9fa; }
+    .pair-card { border-left: 3px solid #1a73e8; padding: 6px 10px; margin-bottom: 8px; background: #f8fbff; border-radius: 0 4px 4px 0; }
+    .pair-card .en { font-weight: 600; color: #174ea6; margin-bottom: 2px; }
+    .pair-card .ko { color: #333; }
+    .chunk-card { border-left: 3px solid #e37400; padding: 5px 10px; margin-bottom: 6px; background: #fffaf0; border-radius: 0 4px 4px 0; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+    .chunk-card .en { font-weight: 600; color: #b06000; }
+    .chunk-card .ko { color: #333; }
+    .choice-card { border-left: 3px solid #dadce0; padding: 6px 10px; margin-bottom: 8px; background: #fafafa; border-radius: 0 4px 4px 0; }
+    .choice-card.is-ans { border-left-color: #188038; background: #e6f4ea; }
+  </style>
+</head>
+<body>
+  <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 10px;">
+    <strong>{{ sel.year }}학년도 {{ sel.exam }} · {{ sel.subject }} · {{ q_no }}번{% if question and question.score %} ({{ question.score }}점){% endif %}</strong>
+    <div>
+      <a href="{{ url_for('select_exam') }}" style="margin-right: 12px;">🏠 홈으로</a>
+      <a href="{{ url_for('builder') }}">문제풀이 만들기</a>
+    </div>
+  </div>
+
+  {% if all_q_nos %}
+    <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; padding: 10px; background: #f8f9fa; border-radius: 6px;">
+      {% for n in all_q_nos %}
+        <a href="{{ url_for('solve', q_no=n) }}" style="text-decoration: none;">
+          <button type="button" style="
+            padding: 4px 10px;
+            font-size: 13px;
+            cursor: pointer;
+            border-radius: 4px;
+            border: 1px solid {% if n == q_no %}#1a73e8{% else %}#ccc{% endif %};
+            background: {% if n == q_no %}#1a73e8{% else %}#fff{% endif %};
+            color: {% if n == q_no %}#fff{% else %}#222{% endif %};
+            font-weight: {% if n == q_no %}bold{% else %}normal{% endif %};
+          ">{{ n }}</button>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if not question %}
+    <div style="padding: 40px 0;">
+      <h3>{{ q_no }}번 문제가 아직 DB에 등록되지 않았습니다.</h3>
+      <p><a href="{{ url_for('builder') }}">문제풀이 만들기</a>에서 PDF를 불러와 {{ q_no }}번 영역을 등록하세요.</p>
+      <a href="{{ url_for('solve', q_no=1) }}"><button>18번으로 돌아가기</button></a>
+    </div>
+  {% else %}
+    <!-- 1. 공통 지시문 -->
+    {% if instruction_group %}
+      <div style="margin-top: 16px; padding: 10px 14px; border-left: 4px solid #188038; background: #e6f4ea; border-radius: 4px;">
+        <div style="font-size: 12px; color: #188038; font-weight: bold;">공통 지시문 [{{ instruction_group.q_start }}~{{ instruction_group.q_end }}]</div>
+        {% if instruction_group.image_path %}
+          <img src="{{ url_for('serve_crop', filename=instruction_group.image_path) }}" alt="공통 지시문" style="max-width: 100%; height: auto; margin-top: 6px; display: block;">
+        {% elif instruction_group.raw_text %}
+          <div>{{ instruction_group.raw_text }}</div>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <!-- 2. 공통 지문 / 예시문 -->
+    {% if shared_passage_group %}
+      <details open style="margin-top: 14px; padding: 10px 14px; border: 1px solid #e37400; background: #fef7e0; border-radius: 6px;">
+        <summary style="cursor: pointer; font-weight: bold; color: #b06000;">
+          공통 지문 [{{ shared_passage_group.q_start }}~{{ shared_passage_group.q_end }}] (클릭하여 접기/펼치기)
+        </summary>
+        {% if shared_passage_group.image_path %}
+          <img src="{{ url_for('serve_crop', filename=shared_passage_group.image_path) }}" alt="공통 지문" style="max-width: 100%; height: auto; margin-top: 8px; display: block;">
+        {% elif shared_passage_group.raw_text %}
+          <div style="white-space: pre-wrap; margin-top: 8px;">{{ shared_passage_group.raw_text }}</div>
+        {% endif %}
+      </details>
+    {% endif %}
+
+    {% if question.audio_path %}
+      <div style="margin: 14px 0; padding: 12px 14px; border: 1px solid #1a73e8; border-radius: 6px; background: #f8fbff;">
+        <div style="font-size: 13px; font-weight: bold; color: #174ea6; margin-bottom: 6px;">🎧 듣기 음원 ({{ question.audio_path }})</div>
+        <audio controls preload="metadata" style="width: 100%;">
+          <source src="{{ url_for('serve_audio', filename=question.audio_path) }}" type="audio/mpeg">
+          브라우저가 오디오 재생을 지원하지 않습니다.
+        </audio>
+      </div>
+    {% endif %}
+    
+    <!-- 2-1. 듣기 대본 (보라) -->
+    {% if question.script_image or question.script_text %}
+      <details style="margin: 14px 0; padding: 10px 14px; border: 1px solid #7c3aed; background: #f5f3ff; border-radius: 6px;">
+        <summary style="cursor: pointer; font-weight: bold; color: #6d28d9;">
+          듣기 대본 보기 (클릭하여 접기/펼치기)
+        </summary>
+        {% if question.script_image %}
+          <img src="{{ url_for('serve_crop', filename=question.script_image) }}" alt="듣기 대본" style="max-width: 100%; height: auto; margin-top: 8px; display: block; border-radius: 4px;">
+        {% endif %}
+        {% if question.script_text %}
+          <div style="white-space: pre-wrap; margin-top: 8px; font-size: 14px; color: #333;">{{ question.script_text }}</div>
+        {% endif %}
+      </details>
+    {% endif %}
+
+    <!-- 3. 개별 문제 -->
+    <p style="color: #555; font-size: 14px; margin-top: 16px;">
+      유형: {{ question.question_type }}
+      {% if question.score %}
+        <span style="
+          display: inline-block;
+          margin-left: 8px;
+          padding: 2px 8px;
+          border-radius: 12px;
+          font-size: 12px;
+          font-weight: bold;
+          color: #fff;
+          background: {% if question.score == 3 %}#e37400{% else %}#5f6368{% endif %};
+        ">{{ question.score }}점</span>
+      {% endif %}
+    </p>
+        
+    {% if question.image_path %}
+      <div style="border: 2px solid #1a73e8; padding: 10px; border-radius: 6px; margin-bottom: 18px; background: #fff;">
+        <img src="{{ url_for('serve_crop', filename=question.image_path) }}" alt="{{ q_no }}번 크롭" style="max-width: 100%; height: auto; display: block;">
+      </div>
+    {% endif %}
+
+    <div style="background: #f8f9fa; padding: 18px; border-radius: 6px; white-space: pre-wrap; margin-bottom: 20px;">
+      {{ question.raw_english }}
+    </div>
+
+    <form method="POST">
+      {% for c in choices %}
+        <div style="margin-bottom: 8px;">
+          <label style="cursor: pointer;">
+            <input type="radio" name="choice" value="{{ loop.index }}"
+                   {% if selected_choice == (loop.index|string) %}checked{% endif %} required>
+            {{ c }}
+          </label>
+        </div>
+      {% endfor %}
+
+      <div style="margin-top: 20px;">
+        <button type="submit" style="padding: 10px 24px; font-size: 15px; cursor: pointer;">정답 확인</button>
+      </div>
+    </form>
+
+    {% if result %}
+      <div style="margin-top: 20px; padding: 14px; border-radius: 6px; background: {% if result == 'correct' %}#e6f4ea{% else %}#fce8e6{% endif %};">
+        {% if result == 'correct' %}
+          <strong>정답입니다!</strong>
+        {% else %}
+          <strong>오답입니다.</strong> (정답: {{ question.answer }}번)
+        {% endif %}
+      </div>
+    {% endif %}
+
+    <!-- 정답 보기 (클릭 시 표시) -->
+    <details style="margin-top: 14px; padding: 10px 14px; border: 1px dashed #1a73e8; border-radius: 6px; background: #f8fbff;">
+      <summary style="cursor: pointer; font-weight: bold; color: #1a73e8;">정답 보기</summary>
+      <div style="margin-top: 8px; font-size: 15px;">
+        정답: <strong>{{ question.answer }}번</strong>
+        {% if question.one_line_ko %}
+          <div style="margin-top: 4px; color: #444; font-size: 14px;">한 줄 요약: {{ question.one_line_ko }}</div>
+        {% endif %}
+      </div>
+    </details>
+
+    <!-- AI 상세 해설 (처음에는 닫혀 있고 클릭 시 표시) -->
+    {% if ai_data %}
+      <details class="ai-box">
+        <summary>AI 상세 해설 보기 (클릭)</summary>
+
+        <!-- 1. 문제 요약 & 기초상식 -->
+        {% if ai_data.summary %}
+          <details class="ai-sec">
+            <summary>1. [문제 요약 & 기초 상식]</summary>
+            <div class="ai-sec-body"><strong>요약:</strong> {{ ai_data.summary.overview }}
+
+<strong>기초 상식:</strong> {{ ai_data.summary.basic_knowledge }}</div>
+          </details>
+        {% endif %}
+
+        <!-- 2. 단어장 -->
+        {% if ai_data.vocab %}
+          <details class="ai-sec">
+            <summary>2. [단어장] ({{ ai_data.vocab|length }}개)</summary>
+            <div class="ai-sec-body">
+              <table class="vocab-tbl">
+                <thead>
+                  <tr>
+                    <th>단어</th>
+                    <th>한글 발음</th>
+                    <th>기본 뜻</th>
+                    <th>이 문제에서의 의미</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for v in ai_data.vocab %}
+                    <tr>
+                      <td><strong>{{ v.word }}</strong></td>
+                      <td>{{ v.pronunciation_ko }}</td>
+                      <td>{{ v.meaning }}</td>
+                      <td>{{ v.context_meaning }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        {% endif %}
+
+        <!-- 3. 표현 및 구문 -->
+        {% if ai_data.expressions %}
+          <details class="ai-sec">
+            <summary>3. [표현 및 구문] ({{ ai_data.expressions|length }}개)</summary>
+            <div class="ai-sec-body">
+              <table class="vocab-tbl">
+                <thead>
+                  <tr>
+                    <th>기본형</th>
+                    <th>문제 속 표현</th>
+                    <th>뜻 / 쉬운 풀이</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for e in ai_data.expressions %}
+                    <tr>
+                      <td><strong>{{ e.base_form }}</strong></td>
+                      <td>{{ e.in_passage }}</td>
+                      <td>{{ e.meaning }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        {% endif %}
+
+        <!-- 4. 번역 -->
+        {% if ai_data.translation %}
+          <details class="ai-sec">
+            <summary>4. [번역]</summary>
+            <div class="ai-sec-body">{{ ai_data.translation }}</div>
+          </details>
+        {% endif %}
+
+        <!-- 5. 문장별 풀이 (영어 한 문장 / 번역 한 문장) -->
+        {% if ai_data.sentence_by_sentence %}
+          <details class="ai-sec">
+            <summary>5. [문장별 풀이] ({{ ai_data.sentence_by_sentence|length }}문장)</summary>
+            <div class="ai-sec-body">
+              {% for s in ai_data.sentence_by_sentence %}
+                <div class="pair-card">
+                  <div class="en">{{ s.en }}</div>
+                  <div class="ko">{{ s.ko }}</div>
+                </div>
+              {% endfor %}
+            </div>
+          </details>
+        {% endif %}
+
+        <!-- 6. 구문별 끊어읽기 (영어 한 구문 / 번역 한 구문) -->
+        {% if ai_data.chunk_by_chunk %}
+          <details class="ai-sec">
+            <summary>6. [구문별 끊어읽기] ({{ ai_data.chunk_by_chunk|length }}구문)</summary>
+            <div class="ai-sec-body">
+              {% for c in ai_data.chunk_by_chunk %}
+                <div class="chunk-card">
+                  <span class="en">{{ c.en }}</span>
+                  <span class="ko">→ {{ c.ko }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </details>
+        {% endif %}
+
+        <!-- 7. 쉬운 번역 -->
+        {% if ai_data.easy_translation %}
+          <details class="ai-sec">
+            <summary>7. [쉬운 번역] (중1 눈높이)</summary>
+            <div class="ai-sec-body">{{ ai_data.easy_translation }}</div>
+          </details>
+        {% endif %}
+
+        <!-- 8. 질문 해석 & 선택지 풀이 -->
+        {% if ai_data.question_analysis %}
+          <details class="ai-sec">
+            <summary>8. [질문 해석 & 선택지 풀이]</summary>
+            <div class="ai-sec-body">
+              <div style="margin-bottom: 10px;"><strong>질문:</strong> {{ ai_data.question_analysis.question_ko }}</div>
+              {% for ch in ai_data.question_analysis.choices %}
+                <div class="choice-card {% if ch.is_answer %}is-ans{% endif %}">
+                  <strong>{{ ch.no }}번{% if ch.is_answer %} (정답){% endif %}:</strong>
+                  {% if ch.text_en %}
+                    <span style="font-weight: 600; color: #111827;">{{ ch.text_en }}</span><br>
+                    <span style="display: inline-block; margin-top: 2px;">{{ ch.text_ko }}</span><br>
+                  {% else %}
+                    {{ ch.text_ko }}<br>
+                  {% endif %}
+                  <span style="color: #555; font-size: 13px;">→ {{ ch.reason }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          </details>
+        {% endif %}
+
+        <!-- 9. 논리 흐름 / 정답 단서 / 실전 공식 -->
+        {% if ai_data.logic_and_evidence %}
+          <details class="ai-sec">
+            <summary>9. [정답 단서 & 유형 공식]</summary>
+            <div class="ai-sec-body"><strong>글의 흐름:</strong> {{ ai_data.logic_and_evidence.structure }}
+
+<strong>핵심 근거 원문:</strong> {{ ai_data.logic_and_evidence.evidence_en }}
+<strong>핵심 근거 해석:</strong> {{ ai_data.logic_and_evidence.evidence_ko }}
+
+<strong>실전 한 줄 공식:</strong> {{ ai_data.logic_and_evidence.tip }}</div>
+          </details>
+        {% endif %}
+      </details>
+    {% endif %}
+
+    <div style="margin-top: 30px; display: flex; justify-content: space-between;">
+      {% if prev_q %}
+        <a href="{{ url_for('solve', q_no=prev_q) }}"><button>← {{ prev_q }}번</button></a>
+      {% else %}
+        <span></span>
+      {% endif %}
+      {% if next_q %}
+        <a href="{{ url_for('solve', q_no=next_q) }}"><button>{{ next_q }}번 →</button></a>
+      {% else %}
+        <span></span>
+      {% endif %}
+    </div>
+    <!-- AI 문제 풀이 수정 버튼 및 편집 패널 -->
+<div style="margin: 16px 0;">
+  <button type="button" onclick="toggleAiEdit()" style="
+    padding: 8px 14px;
+    background: #1a73e8;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+  ">AI 문제 풀이 직접 수정</button>
+
+  <form id="ai-edit-form" method="POST" action="{{ url_for('update_ai_json', q_no=q_no) }}"
+        style="display: none; margin-top: 10px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;">
+    <div style="font-size: 12px; color: #475569; margin-bottom: 6px;">
+      ※ JSON 형식으로 수정 후 저장하세요. 내용을 전부 비우고 저장하면 해당 문항의 AI 풀이가 초기화(NULL)되어 재추론 대상이 됩니다.
+    </div>
+    <textarea name="ai_json" rows="18" style="
+      width: 100%;
+      box-sizing: border-box;
+      font-family: Consolas, monospace;
+      font-size: 13px;
+      padding: 10px;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+    ">{{ question.ai_json | default('', true) }}</textarea>
+    <div style="margin-top: 8px; display: flex; gap: 8px;">
+      <button type="submit" style="
+        padding: 7px 14px;
+        background: #188038;
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: bold;
+        cursor: pointer;
+      ">저장</button>
+      <button type="button" onclick="toggleAiEdit()" style="
+        padding: 7px 14px;
+        background: #e2e8f0;
+        color: #334155;
+        border: none;
+        border-radius: 6px;
+        font-size: 13px;
+        cursor: pointer;
+      ">취소</button>
+    </div>
+  </form>
+</div>
+
+<script>
+  function toggleAiEdit() {
+    const form = document.getElementById("ai-edit-form");
+    form.style.display = (form.style.display === "none") ? "block" : "none";
+  }
+
+  // 정답 확인 등 form 제출로 페이지가 새로고침되기 직전 스크롤 위치 저장
+  window.addEventListener("beforeunload", () => {
+    sessionStorage.setItem("solve_scroll_y", window.scrollY);
+    sessionStorage.setItem("solve_scroll_url", location.pathname);
+  });
+
+  // 같은 문항이 다시 로드되면 저장했던 스크롤 위치로 복원
+  window.addEventListener("DOMContentLoaded", () => {
+    const savedY = sessionStorage.getItem("solve_scroll_y");
+    const lastUrl = sessionStorage.getItem("solve_scroll_url");
+    if (savedY !== null && lastUrl === location.pathname) {
+      window.scrollTo(0, parseInt(savedY, 10));
+      sessionStorage.removeItem("solve_scroll_y");
+    }
+  });
+</script>
+
+<form method="POST" action="{{ url_for('rerun_ai', q_no=q_no) }}"
+      style="display: inline-block; margin-left: 8px;"
+      onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').innerText='재추론 중...';">
+  <button type="submit" style="
+    padding: 8px 14px;
+    background: #e37400;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+  ">AI 문제풀이 재생성</button>
+</form>
+  {% endif %}
+</body>
+</html>

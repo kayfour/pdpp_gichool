@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>문제풀이 만들기 - PDF 영역 분할</title>
+  <style>
+    body { font-family: sans-serif; max-width: 1180px; margin: 20px auto; padding: 0 16px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 16px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; background: #f8f9fa; padding: 12px; border-radius: 6px; }
+    .stage-wrap { display: flex; gap: 16px; align-items: flex-start; }
+    .canvas-container { position: relative; flex: 1; border: 1px solid #ccc; background: #eee; min-height: 400px; user-select: none; }
+    .canvas-container img { width: 100%; height: auto; display: block; pointer-events: none; }
+
+    /* 역할별 박스 색상 */
+    .q-box { position: absolute; box-sizing: border-box; cursor: move; }
+    .q-box.role-question { border: 2px solid #1a73e8; background: rgba(26, 115, 232, 0.14); }
+    .q-box.role-instruction { border: 2px solid #188038; background: rgba(24, 128, 56, 0.14); }
+    .q-box.role-script { border: 2px solid #7c3aed; background: rgba(124, 58, 237, 0.14); }
+    .q-box.role-shared_passage { border: 2px solid #e37400; background: rgba(227, 116, 0, 0.14); }
+
+    .q-box-label {
+      position: absolute; top: -22px; left: -2px; color: #fff; font-size: 11px;
+      font-weight: bold; padding: 2px 6px; border-radius: 3px 3px 0 0; white-space: nowrap;
+    }
+    .role-question .q-box-label, .role-question .q-box-handle { background: #1a73e8; }
+    .role-instruction .q-box-label, .role-instruction .q-box-handle { background: #188038; }
+    .role-script .q-box-label, .role-script .q-box-handle { background: #7c3aed; }
+    .role-shared_passage .q-box-label, .role-shared_passage .q-box-handle { background: #e37400; }
+
+    .q-box-handle {
+      position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px;
+      border: 1px solid #fff; cursor: nwse-resize;
+    }
+
+    .side-panel { width: 300px; border: 1px solid #ddd; border-radius: 6px; padding: 12px; background: #fff; max-height: 82vh; overflow-y: auto; }
+    .box-item { border: 1px solid #eee; border-radius: 4px; padding: 8px; margin-bottom: 8px; font-size: 13px; background: #fafafa; }
+    .box-item-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; }
+    .box-item input[type="number"] { width: 52px; padding: 2px 4px; }
+    .btn { padding: 6px 12px; cursor: pointer; border-radius: 4px; border: 1px solid #ccc; background: #fff; font-size: 13px; }
+    .btn-primary { background: #1a73e8; color: #fff; border: none; font-weight: bold; }
+    .btn-inst { border-color: #188038; color: #188038; font-weight: bold; }
+    .btn-script { border-color: #7c3aed; color: #7c3aed; font-weight: bold; }
+    .btn-pass { border-color: #e37400; color: #e37400; font-weight: bold; }
+    .btn-q { border-color: #1a73e8; color: #1a73e8; font-weight: bold; }
+    .status { font-size: 14px; color: #188038; margin-bottom: 8px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <strong>문제풀이 만들기 · {{ sel.year }}학년도 {{ sel.exam }} {{ sel.subject }}</strong>
+    <div>
+      <a href="{{ url_for('select_exam') }}" style="margin-right: 12px;">🏠 홈으로</a>
+      <a href="{{ url_for('solve', q_no=1) }}">문제풀이로 이동</a>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <input type="file" id="pdfFile" accept="application/pdf">
+    <button class="btn" onclick="uploadPdf()">PDF 불러오기</button>
+    <span id="pageControls" style="display:none; align-items:center; gap:6px; flex-wrap:wrap;">
+      <button class="btn" onclick="changePage(-1)">← 이전</button>
+      <span id="pageInfo" style="font-size:13px; font-weight:bold;">1 / 1</span>
+      <button class="btn" onclick="changePage(1)">다음 →</button>
+      <span style="margin:0 4px; color:#ccc;">|</span>
+      <button class="btn btn-inst" onclick="addBox('instruction')">+ 공통 지시문(초록)</button>
+      <button class="btn btn-pass" onclick="addBox('shared_passage')">+ 공통 지문(주황)</button>
+      <button class="btn btn-script" onclick="addBox('script')">+ 대본(보라)</button>
+      <button class="btn btn-q" onclick="addBox('question')">+ 개별 문제(파랑)</button>
+      <button class="btn btn-primary" onclick="saveBoxes()">현재 페이지 저장 & 자동 연결</button>
+    </span>
+  </div>
+
+  <div id="statusMsg" class="status"></div>
+
+  <div class="stage-wrap">
+    <div class="canvas-container" id="stage">
+      <img id="pageImg" src="" alt="PDF를 불러오면 여기에 표시됩니다." style="display:none;">
+    </div>
+
+    <div class="side-panel">
+      <h4 style="margin: 0 0 8px 0;">영역 목록</h4>
+      <p style="font-size: 12px; color: #666; margin-top: 0;">
+        초록=공통 지시문, 주황=공통 지문, 파랑=개별 문제.<br>
+        저장 시 문항 범위(시작~끝)에 맞춰 자동 연결됩니다.
+      </p>
+      <div id="boxList"></div>
+    </div>
+  </div>
+
+  <script>
+    let pageCount = {{ page_count|default(0) }};
+    let currentPdf = "{{ current_pdf|default('') }}";
+    let currentPage = 0;
+    let boxes = []; // { role, q_start, q_end, x, y, w, h }
+
+    const stage = document.getElementById('stage');
+    const pageImg = document.getElementById('pageImg');
+    const boxList = document.getElementById('boxList');
+    const statusMsg = document.getElementById('statusMsg');
+
+    const ROLE_LABEL = {
+      instruction: '지시문',
+      shared_passage: '공통지문',
+      question: '문항'
+    };
+
+    async function uploadPdf() {
+      const fileInput = document.getElementById('pdfFile');
+      if (!fileInput.files.length) {
+        alert('PDF 파일을 먼저 선택하세요.');
+        return;
+      }
+      const fd = new FormData();
+      fd.append('pdf', fileInput.files[0]);
+      statusMsg.textContent = 'PDF 업로드 및 로딩 중...';
+
+      const res = await fetch('/api/pdf/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || '업로드 실패');
+        return;
+      }
+      pageCount = data.page_count;
+      currentPage = 0;
+      document.getElementById('pageControls').style.display = 'inline-flex';
+      statusMsg.textContent = `${data.filename} (${pageCount}페이지) 로드 완료`;
+      await loadPage(currentPage);
+    }
+
+    async function loadPage(idx) {
+      currentPage = idx;
+      document.getElementById('pageInfo').textContent = `${idx + 1} / ${pageCount}`;
+      pageImg.style.display = 'block';
+      pageImg.src = `/api/pdf/page/${idx}/image?t=${Date.now()}`;
+
+      const res = await fetch(`/api/pdf/page/${idx}/boxes`);
+      const data = await res.json();
+      boxes = data.boxes || [];
+      renderBoxes();
+    }
+
+    async function changePage(delta) {
+      const next = currentPage + delta;
+      if (next < 0 || next >= pageCount) return;
+
+      // 현재 페이지에 박스가 있으면 다음/이전 페이지로 넘어가기 전에 자동 저장
+      if (boxes.length > 0) {
+        await saveBoxes();
+      }
+      await loadPage(next);
+    }
+
+    function addBox(role) {
+      if (role === 'instruction') {
+        const maxQ = boxes.reduce((m, b) => Math.max(m, Number(b.q_end) || 0), 17);
+        boxes.push({ role, q_start: maxQ + 1, q_end: maxQ + 2, x: 0.05, y: 0.08, w: 0.43, h: 0.06 });
+      } else if (role === 'shared_passage') {
+        const lastInst = [...boxes].reverse().find(b => b.role === 'instruction');
+        const qs = lastInst ? Number(lastInst.q_start) : 41;
+        const qe = lastInst ? Number(lastInst.q_end) : 42;
+        boxes.push({ role, q_start: qs, q_end: qe, x: 0.05, y: 0.16, w: 0.43, h: 0.35 });
+      } else {
+        const maxQ = boxes.reduce((m, b) => Math.max(m, Number(b.q_end) || 0), 17);
+        boxes.push({ role, q_start: maxQ + 1, q_end: maxQ + 1, x: 0.52, y: 0.16, w: 0.43, h: 0.25 });
+      }
+      renderBoxes();
+    }
+
+    function removeBox(index) {
+      boxes.splice(index, 1);
+      renderBoxes();
+    }
+
+    function updateRole(index, newRole) {
+      boxes[index].role = newRole;
+      if (newRole === 'question') {
+        boxes[index].q_end = boxes[index].q_start;
+      }
+      renderBoxes();
+    }
+
+    function renderBoxes() {
+      stage.querySelectorAll('.q-box').forEach(el => el.remove());
+      boxList.innerHTML = '';
+
+      boxes.forEach((b, idx) => {
+        const el = document.createElement('div');
+        el.className = `q-box role-${b.role}`;
+        el.style.left = (b.x * 100) + '%';
+        el.style.top = (b.y * 100) + '%';
+        el.style.width = (b.w * 100) + '%';
+        el.style.height = (b.h * 100) + '%';
+
+        const rangeText = (b.role === 'question' || b.q_start === b.q_end)
+          ? `${b.q_start}번`
+          : `${b.q_start}~${b.q_end}번`;
+
+        const label = document.createElement('div');
+        label.className = 'q-box-label';
+        label.textContent = `[${ROLE_LABEL[b.role]}] ${rangeText}`;
+        el.appendChild(label);
+
+        const handle = document.createElement('div');
+        handle.className = 'q-box-handle';
+        el.appendChild(handle);
+
+        el.addEventListener('mousedown', (e) => {
+          if (e.target === handle) return;
+          e.preventDefault();
+          const rect = stage.getBoundingClientRect();
+          const startX = e.clientX, startY = e.clientY;
+          const origX = b.x, origY = b.y;
+          function onMove(ev) {
+            b.x = Math.min(Math.max(0, origX + (ev.clientX - startX) / rect.width), 1 - b.w);
+            b.y = Math.min(Math.max(0, origY + (ev.clientY - startY) / rect.height), 1 - b.h);
+            el.style.left = (b.x * 100) + '%';
+            el.style.top = (b.y * 100) + '%';
+          }
+          function onUp() {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          }
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+
+        handle.addEventListener('mousedown', (e) => {
+          e.stopPropagation(); e.preventDefault();
+          const rect = stage.getBoundingClientRect();
+          const startX = e.clientX, startY = e.clientY;
+          const origW = b.w, origH = b.h;
+          function onMove(ev) {
+            b.w = Math.min(Math.max(0.05, origW + (ev.clientX - startX) / rect.width), 1 - b.x);
+            b.h = Math.min(Math.max(0.03, origH + (ev.clientY - startY) / rect.height), 1 - b.y);
+            el.style.width = (b.w * 100) + '%';
+            el.style.height = (b.h * 100) + '%';
+          }
+          function onUp() {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          }
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+
+        stage.appendChild(el);
+
+        const item = document.createElement('div');
+        item.className = 'box-item';
+        const isGroup = b.role !== 'question';
+        item.innerHTML = `
+          <div class="box-item-row">
+            <select onchange="updateRole(${idx}, this.value)">
+              <option value="instruction" ${b.role==='instruction'?'selected':''}>공통 지시문(초록)</option>
+              <option value="shared_passage" ${b.role==='shared_passage'?'selected':''}>공통 지문(주황)</option>
+              <option value="script" ${b.role === 'script' ? 'selected' : ''}>대본(보라)</option>
+              <option value="question" ${b.role==='question'?'selected':''}>개별 문제(파랑)</option>
+            </select>
+            <button class="btn" onclick="removeBox(${idx})" style="padding:2px 6px;">삭제</button>
+          </div>
+          <div class="box-item-row">
+            <span>적용: <input type="number" value="${b.q_start}" onchange="boxes[${idx}].q_start=Number(this.value); ${isGroup?'':'boxes['+idx+'].q_end=Number(this.value);'} renderBoxes();">
+            ${isGroup ? `~ <input type="number" value="${b.q_end}" onchange="boxes[${idx}].q_end=Number(this.value); renderBoxes();">` : ''} 번</span>
+          </div>
+        `;
+        boxList.appendChild(item);
+      });
+    }
+
+    async function saveBoxes() {
+      if (!boxes.length) {
+        alert('저장할 영역이 없습니다.');
+        return;
+      }
+      statusMsg.textContent = '크롭 저장 및 그룹 자동 연결 중...';
+      const res = await fetch('/api/pdf/save_boxes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ page_idx: currentPage, boxes })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || '저장 실패');
+        return;
+      }
+      const s = data.saved;
+      statusMsg.textContent = `저장 완료! 지시문(${s.instruction.join(',') || '-'}) / 공통지문(${s.shared_passage.join(',') || '-'}) / 문항(${s.question.join(',') || '-'})`;
+    }
+
+  // 이미 로드된 PDF가 있으면 /builder 열자마자 자동 표시
+    window.addEventListener('DOMContentLoaded', () => {
+      if (currentPdf && pageCount > 0) {
+        document.getElementById('pageControls').style.display = 'inline-flex';
+        statusMsg.textContent = `이전 작업 PDF 자동 로드: ${currentPdf} (${pageCount}페이지)`;
+        loadPage(0);
+      }
+    });
+
+  </script>
+</body>
+</html>

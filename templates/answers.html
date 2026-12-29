@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>정답지 연계 - {{ sel.year }} {{ sel.exam }} {{ sel.subject }}</title>
+  <style>
+    body { font-family: sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; line-height: 1.5; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 18px; }
+    .card { border: 1px solid #ddd; border-radius: 6px; padding: 16px; margin-bottom: 20px; background: #fff; }
+    textarea { width: 100%; height: 90px; font-family: monospace; padding: 8px; box-sizing: border-box; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { border: 1px solid #e0e0e0; padding: 6px 8px; text-align: center; }
+    th { background: #f8f9fa; }
+    .btn { padding: 8px 16px; cursor: pointer; border-radius: 4px; border: 1px solid #ccc; background: #fff; font-size: 14px; }
+    .btn-primary { background: #1a73e8; color: #fff; border: none; font-weight: bold; }
+    .msg { padding: 10px 14px; background: #e6f4ea; color: #188038; border-radius: 4px; font-weight: bold; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <strong>정답지 연계 · {{ sel.year }}학년도 {{ sel.exam }} {{ sel.subject }}</strong>
+    <div>
+      <a href="{{ url_for('select_exam') }}" style="margin-right: 12px;">🏠 홈으로</a>
+      <a href="{{ url_for('builder') }}" style="margin-right: 12px;">문제풀이 만들기</a>
+      <a href="{{ url_for('solve', q_no=1) }}">문제풀이로 이동</a>
+    </div>
+  </div>
+
+  {% if message %}
+    <div class="msg">{{ message }}</div>
+  {% endif %}
+
+  <div class="card" style="border-color: #188038; background: #f6fbf7;">
+    <h3 style="margin-top: 0; color: #188038;">1. 정답지 PDF 업로드 (자동 추출)</h3>
+    <p style="font-size: 13px; color: #555; margin-top: 0;">
+      수능 영어 정답표 PDF를 올리면 18~45번 정답을 자동으로 읽어 DB에 반영합니다.
+    </p>
+    <form method="POST" enctype="multipart/form-data" style="display: flex; gap: 10px; align-items: center;">
+      <input type="hidden" name="mode" value="pdf">
+      <input type="file" name="answer_pdf" accept="application/pdf" required>
+      <button type="submit" class="btn btn-primary" style="background: #188038;">정답지 PDF 분석 & DB 반영</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">2. 정답 텍스트 한 번에 붙여넣기 (보조)</h3>
+    <p style="font-size: 13px; color: #555; margin-top: 0;">
+      <code>18 ① 19 ③ ...</code> 또는 번호 없이 18번부터 <code>1 3 5 2 4 ...</code> 형식 모두 인식합니다.
+    </p>
+    <form method="POST">
+      <input type="hidden" name="mode" value="bulk">
+      <textarea name="bulk_text" placeholder="여기에 정답표 텍스트를 붙여넣으세요."></textarea>
+      <div style="margin-top: 10px;">
+        <button type="submit" class="btn btn-primary">텍스트 일괄 반영</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">3. 현재 DB 정답 확인 / 수정 ({{ rows|length }}개 문항)</h3>
+    <form method="POST">
+      <input type="hidden" name="mode" value="table">
+      <table>
+        <thead>
+          <tr>
+            <th>문항</th>
+            <th>현재 정답</th>
+            <th>유형</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+            <tr>
+              <td><strong>{{ r.question_no }}번</strong></td>
+              <td>
+                <select name="ans_{{ r.question_no }}" style="padding: 3px 8px;">
+                  {% for n in ['1', '2', '3', '4', '5'] %}
+                    <option value="{{ n }}" {% if r.answer == n %}selected{% endif %}>{{ n }}번</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td>{{ r.question_type }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div style="margin-top: 12px;">
+        <button type="submit" class="btn btn-primary">표의 정답 저장</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>
